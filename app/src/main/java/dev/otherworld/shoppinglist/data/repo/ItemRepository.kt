@@ -24,6 +24,7 @@ import dev.otherworld.shoppinglist.domain.model.ShopAreaModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,14 +48,18 @@ class ItemRepository @Inject constructor(
     private val tempIds: TempIds,
     private val json: Json,
     private val guests: GuestRepository,
+    private val pending: PendingChanges,
 ) {
     private val listDao = db.listDao()
     private val itemDao = db.itemDao()
     private val areaDao = db.areaDao()
     private val mutationDao = db.mutationDao()
 
+    /** The list's items, with deletes and restores still waiting on Undo already shown (#62). */
     fun observeItems(listId: Long): Flow<List<ItemModel>> =
-        itemDao.observeByList(listId).map { rows -> rows.map { it.toModel() } }
+        combine(itemDao.observeByList(listId), pending.changes) { rows, changes ->
+            applyPending(listId, rows.map { it.toModel() }, changes)
+        }
 
     fun observeAreas(listId: Long): Flow<List<ShopAreaModel>> =
         areaDao.observeByList(listId).map { rows -> rows.map { it.toModel() } }
@@ -224,6 +229,18 @@ class ItemRepository @Inject constructor(
         }
         sync.requestSync()
     }
+
+    /**
+     * Deletes whichever of [ids] the phone still has. A delete held for Undo can carry an item's
+     * temporary id and its real one (see [PendingChanges.remapItem]), and only one is left by then.
+     */
+    suspend fun deleteItems(ids: Set<Long>) {
+        ids.forEach { id -> itemDao.getById(id)?.let { deleteItem(it.toModel()) } }
+    }
+
+    /** The ids of the list's ticked-off items, as the phone has them. */
+    suspend fun checkedIds(listId: Long): Set<Long> =
+        itemDao.getByList(listId).filter { it.checked }.map { it.id }.toSet()
 
     /**
      * Moves an item to another list. Online-direct, matching the web app: a cross-list move
