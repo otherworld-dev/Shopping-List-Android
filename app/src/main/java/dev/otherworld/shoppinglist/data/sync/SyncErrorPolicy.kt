@@ -25,7 +25,9 @@ object SyncErrorPolicy {
     fun classify(e: Throwable?): SyncErrorAction = when {
         e is IOException -> SyncErrorAction.HALT
         e is HttpException && e.code() == 404 -> SyncErrorAction.DISCARD
-        e is HttpException && (e.code() in 500..599 || e.code() == 429) -> SyncErrorAction.TRANSIENT
+        // A 401 is the login, not the change: dropping changes until the user logs back in would
+        // lose them all, so it waits like a server outage (and says so, see SyncProblemKind).
+        e is HttpException && (e.code() in 500..599 || e.code() == 429 || e.code() == 401) -> SyncErrorAction.TRANSIENT
         else -> SyncErrorAction.COUNT_ATTEMPT
     }
 }

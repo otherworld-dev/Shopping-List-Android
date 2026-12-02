@@ -288,7 +288,7 @@ fun ItemsScreen(
                     Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.cd_more))
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_refresh)) }, onClick = { overflow = false; viewModel.refresh() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.menu_refresh)) }, onClick = { overflow = false; viewModel.refreshNow() })
                     // Read-only, so offered on shared read-only lists too. Writes the outstanding
                     // items in the same shape the add box parses, so a list round-trips through
                     // a chat message (mirrors the web app's "Copy list as text").
@@ -350,6 +350,10 @@ fun ItemsScreen(
                         onAdd = { name -> viewModel.addItem(name, null) },
                     )
                     RowDivider()
+                }
+                // A refresh with the list on screen shows here (#44); an empty list has the spinner.
+                if (state.loading && state.items.isNotEmpty()) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 when {
                     state.loading && state.items.isEmpty() ->

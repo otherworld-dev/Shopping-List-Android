@@ -66,10 +66,21 @@ class ServerAppStatus @Inject constructor(
         }
     }
 
-    /** Whether the own server's queue can be sent; asks the server if it isn't known for this account. */
-    suspend fun readyToSync(): Boolean {
-        val account = credentialStore.current()?.let(ServerAppState::key) ?: return false
-        return state.value.installed(account) || check()
+    /**
+     * Why the own server's queue can't be sent yet, or null when it can; asks the server if it
+     * isn't known for this account. Null account = signed out, which the caller checks first.
+     */
+    suspend fun syncBlocker(): Throwable? {
+        val account = credentialStore.current()?.let(ServerAppState::key) ?: return IllegalStateException("Signed out")
+        if (state.value.installed(account)) return null
+        return try {
+            watch { service.getLists() }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
     }
 
     /** Asks the server now; true only when the lists call answered. */

@@ -2,7 +2,11 @@ package dev.otherworld.shoppinglist.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,6 +79,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
+import androidx.compose.runtime.remember
+import dev.otherworld.shoppinglist.data.sync.Destination
+import dev.otherworld.shoppinglist.data.sync.SyncProblem
+import dev.otherworld.shoppinglist.ui.sync.SyncDetailsDialog
+import dev.otherworld.shoppinglist.ui.sync.SyncDroppedDialog
+import dev.otherworld.shoppinglist.ui.sync.SyncProblemBanner
+import dev.otherworld.shoppinglist.ui.sync.showsBanner
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 
 object Routes {
     const val LOGIN = "login"
@@ -107,6 +121,42 @@ class AppViewModel @Inject constructor(
         guests.observeHasShares().stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val pendingLink: StateFlow<String?> = pendingLinks.link
     val startList: StateFlow<StartList> = displayPrefs.startList
+
+    /** A clock for the banner's grace period, ticking only while the UI watches. */
+    private val clock = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(15_000)
+        }
+    }
+
+    /** The sync problem to show, your own server's first (#44); null when there's none worth showing. */
+    val syncStatus: StateFlow<SyncStatus?> =
+        combine(syncEngine.problems, syncEngine.forcedAt, syncEngine.pendingCount, clock) { problems, forced, waiting, now ->
+            problems.entries
+                .sortedBy { it.key != Destination.Own }
+                .firstOrNull { showsBanner(it.value, now, forced) }
+                ?.let { SyncStatus(it.key, it.value, waiting) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val lastSynced: StateFlow<Long?> = syncEngine.lastSynced
+    val droppedChange: StateFlow<SyncProblem?> = syncEngine.dropped
+
+    fun acknowledgeDropped() = syncEngine.acknowledgeDropped()
+
+    /** Sends what's waiting, then has the open screen pull. */
+    fun syncNow() {
+        viewModelScope.launch {
+            syncEngine.syncNow()
+            realtime.signalRefresh()
+        }
+    }
+
+    fun skipStuck(destination: Destination, seq: Long) {
+        viewModelScope.launch {
+            syncEngine.skipStuck(destination, seq)
+            realtime.signalRefresh()
+        }
+    }
     private val transitions = SignInTransitions()
 
     fun lastListId(): Long? = displayPrefs.lastListId
@@ -197,6 +247,11 @@ fun AppRoot(
     val pendingLink by viewModel.pendingLink.collectAsStateWithLifecycle()
     val localMode by viewModel.localMode.collectAsStateWithLifecycle()
     val uploadOffer by viewModel.uploadOffer.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val lastSynced by viewModel.lastSynced.collectAsStateWithLifecycle()
+    val droppedChange by viewModel.droppedChange.collectAsStateWithLifecycle()
+    var showSyncDetails by remember { mutableStateOf(false) }
+    LaunchedEffect(syncStatus == null) { if (syncStatus == null) showSyncDetails = false }
     val guestsKnown = hasGuests ?: return
     val signedIn = account != null || guestsKnown || localMode
     // Computed once and kept across rotation: NavHost resets its whole back stack whenever
@@ -212,14 +267,33 @@ fun AppRoot(
     Column(modifier.fillMaxSize()) {
         // Persistent banner when the user dismissed a changed-certificate prompt but sync is
         // still failing — so the app never silently stops syncing without any indication.
-        if (account != null && suppressedCert != null) {
+        val certBanner = account != null && suppressedCert != null
+        if (certBanner) {
             CertPausedBanner(onClick = viewModel::reviewCert)
+        } else if (syncStatus != null) {
+            // The certificate banner already says why nothing syncs, so this one waits behind it.
+            SyncProblemBanner(onClick = { showSyncDetails = true })
         }
+        val status = syncStatus
+        if (showSyncDetails && status != null) {
+            SyncDetailsDialog(
+                problem = status.problem,
+                waiting = status.waiting,
+                lastSynced = lastSynced,
+                onTryAgain = { showSyncDetails = false; viewModel.syncNow() },
+                onSkip = { seq -> showSyncDetails = false; viewModel.skipStuck(status.destination, seq) },
+                onDismiss = { showSyncDetails = false },
+            )
+        }
+        droppedChange?.let { SyncDroppedDialog(it, onDismiss = viewModel::acknowledgeDropped) }
 
     NavHost(
         navController = navController,
         startDestination = start,
-        modifier = Modifier.weight(1f),
+        // A banner above has taken the status bar's space, so the screens mustn't add it again.
+        modifier = Modifier.weight(1f).then(
+            if (certBanner || syncStatus != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
+        ),
     ) {
         composable(Routes.LOGIN) { LoginScreen(onJoin = { navController.navigate(Routes.JOIN_NEW) }) }
 
@@ -386,7 +460,11 @@ private fun CertPausedBanner(onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            // Edge to edge, the banner is the top of the window: its colour runs up behind the
+            // status bar and its text starts below it.
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Warning, contentDescription = null)
@@ -410,3 +488,6 @@ private fun UploadOfferDialog(offer: UploadOffer, onUpload: () -> Unit, onKeep: 
         dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.action_keep_on_phone)) } },
     )
 }
+
+/** A sync problem as the banner shows it: where it is, what, and how much is waiting. */
+data class SyncStatus(val destination: Destination, val problem: SyncProblem, val waiting: Int)

@@ -83,9 +83,19 @@ fun ListsScreen(
     var renameTarget by remember { mutableStateOf<ShoppingListModel?>(null) }
     var deleteTarget by remember { mutableStateOf<ShoppingListModel?>(null) }
     var leaveTarget by remember { mutableStateOf<GuestListEntry?>(null) }
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(notice) {
+        notice?.let {
+            snackbarHostState.showSnackbar(it.asString(context))
+            viewModel.consumeNotice()
+        }
+    }
 
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
@@ -103,7 +113,7 @@ fun ListsScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::refresh) {
+                    IconButton(onClick = viewModel::refreshNow) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.cd_refresh))
                     }
                     IconButton(onClick = { menuOpen = true }) {
@@ -151,6 +161,10 @@ fun ListsScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (serverAppMissing) ServerAppMissingBanner()
+            // A refresh with lists on screen shows here (#44); an empty screen has the spinner.
+            if (state.loading && state.lists.isNotEmpty()) {
+                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when {
                     state.loading && state.lists.isEmpty() -> {

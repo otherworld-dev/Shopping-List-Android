@@ -34,6 +34,7 @@ import dev.otherworld.shoppinglist.domain.sort.CollapsedAreas
 import dev.otherworld.shoppinglist.domain.sort.OpenSort
 import dev.otherworld.shoppinglist.domain.text.SmartInput
 import dev.otherworld.shoppinglist.ui.common.UiText
+import dev.otherworld.shoppinglist.ui.sync.refreshNotice
 import dev.otherworld.shoppinglist.ui.common.errorText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -230,10 +232,6 @@ class ItemsViewModel @Inject constructor(
             realtime.ensureConnected()
             viewModelScope.launch { realtime.events.collect { poll() } }
         }
-        // Surface durable background-sync failures (a queued mutation was given up on).
-        viewModelScope.launch {
-            syncEngine.failures.collect { _error.value = UiText(R.string.error_sync_failed) }
-        }
     }
 
     fun refresh() {
@@ -247,6 +245,29 @@ class ItemsViewModel @Inject constructor(
             } finally {
                 _loading.value = false
             }
+        }
+    }
+
+    /**
+     * The Refresh menu item (#44): sends this phone's waiting changes first, then pulls the
+     * list, and always ends on a line saying how that went.
+     */
+    fun refreshNow() {
+        viewModelScope.launch {
+            _loading.value = true
+            _error.value = null
+            val waiting = syncEngine.syncNow()
+            val pullError = try {
+                repository.refresh(listId)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e
+            } finally {
+                _loading.value = false
+            }
+            _notice.value = refreshNotice(waiting, pullError, allLists = false)
         }
     }
 

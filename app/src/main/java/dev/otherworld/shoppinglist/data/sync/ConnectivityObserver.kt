@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Tracks whether the device currently has a validated internet connection. */
+/**
+ * Tracks whether the device's default network (the one the app's requests go over) has internet.
+ *
+ * Follows the default network rather than every network with internet (#44): with the old
+ * per-network callback, losing Wi-Fi while mobile data was already up could leave this reading
+ * offline, as mobile data never fired onAvailable again, and the queue then waited until the app
+ * restarted. The default-network callback fires onAvailable whenever the default changes.
+ */
 @Singleton
 class ConnectivityObserver @Inject constructor(
     @ApplicationContext context: Context,
@@ -23,16 +29,15 @@ class ConnectivityObserver @Inject constructor(
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
     init {
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        cm?.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+        cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                _isOnline.value = currentlyOnline()
+                // Its capabilities follow straight after; a default network nearly always has
+                // internet, and onCapabilitiesChanged corrects it if not.
+                _isOnline.value = true
             }
 
             override fun onLost(network: Network) {
-                _isOnline.value = currentlyOnline()
+                _isOnline.value = false
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
