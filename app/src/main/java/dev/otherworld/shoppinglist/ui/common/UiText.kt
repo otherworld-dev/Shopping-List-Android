@@ -7,6 +7,7 @@ import androidx.compose.ui.res.stringResource
 import dev.otherworld.shoppinglist.R
 import retrofit2.HttpException
 import java.io.IOException
+import javax.net.ssl.SSLException
 
 /**
  * A message for the screen, held as a string resource so it's translated when shown. View models
@@ -32,6 +33,8 @@ fun UiText.asString(): String = stringResource(id, *args.toTypedArray())
  * often technical ("Unable to resolve host …"), so it never reaches the screen.
  */
 fun errorText(error: Throwable): UiText = when {
+    // Before IOException, which it is: a certificate problem isn't being offline (#44).
+    error is SSLException -> UiText(R.string.sync_problem_secure)
     error is IOException -> UiText(R.string.error_offline)
     error is HttpException && error.code() == 403 -> UiText(R.string.error_no_permission)
     error is HttpException && (error.code() >= 500 || error.code() == 429) -> UiText(R.string.error_server)

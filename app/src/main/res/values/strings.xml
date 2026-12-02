@@ -16,7 +16,6 @@
     <string name="error_no_permission">You don\'t have permission to do that.</string>
     <string name="error_server">The server had a problem, try again in a moment.</string>
     <string name="error_generic">Something went wrong.</string>
-    <string name="error_sync_failed">Some changes couldn\'t be saved to the server.</string>
     <string name="error_item_not_synced">This item hasn\'t synced yet, try again in a moment.</string>
     <string name="error_move_offline">You\'re offline, moving items needs a connection.</string>
     <string name="error_move_failed">Couldn\'t move the item.</string>
@@ -306,4 +305,32 @@
     <string name="link_delete">Delete link</string>
     <string name="dialog_set_link_password_title">Set link password</string>
     <string name="field_password">Password</string>
+    <!-- Sync status (#44) -->
+    <string name="sync_banner">Changes aren\'t reaching your server. Tap for details.</string>
+    <string name="sync_dialog_title">Changes not synced</string>
+    <plurals name="sync_dialog_waiting">
+        <item quantity="one">%d change on this phone hasn\'t reached the server yet.</item>
+        <item quantity="other">%d changes on this phone haven\'t reached the server yet.</item>
+    </plurals>
+    <string name="sync_problem_unreachable">The app can\'t reach the server. Check your connection, or whether the server is up.</string>
+    <string name="sync_problem_secure">The app can\'t make a secure connection to the server. Check its certificate.</string>
+    <string name="sync_problem_server">The server keeps failing on a change. The app keeps trying, and nothing is lost meanwhile.</string>
+    <string name="sync_problem_signed_out">The server isn\'t accepting this login any more. Log out and log back in to the same server; waiting changes are kept.</string>
+    <string name="sync_problem_app_missing">The Shopping List app isn\'t installed or enabled on the server.</string>
+    <string name="sync_problem_rejected">The server turned a change down. The app tries it a few times before giving up on it.</string>
+    <string name="sync_stuck_named">The change holding the rest up is to “%1$s”.</string>
+    <string name="sync_dropped_named">The change was to “%1$s”.</string>
+    <string name="sync_detail">Details: %1$s</string>
+    <string name="sync_last_synced">Everything was last on the server at %1$s.</string>
+    <string name="sync_try_again">Try again</string>
+    <string name="sync_close">Close</string>
+    <string name="sync_skip">Skip this change</string>
+    <string name="sync_skip_title">Skip this change?</string>
+    <string name="sync_skip_body">The change will be dropped from this phone and never sent. The ones waiting behind it then go, and the list shows the server\'s version.</string>
+    <string name="sync_dropped_title">A change wasn\'t saved</string>
+    <string name="sync_dropped_body">The server turned a change down several times, so the app gave up on it.</string>
+    <string name="sync_refresh_lists_done">All lists are up to date.</string>
+    <string name="sync_refresh_list_done">List is up to date.</string>
+    <string name="sync_refresh_waiting">Refreshed, but some changes haven\'t reached the server yet. See the banner at the top.</string>
+    <string name="sync_refresh_offline_waiting">Couldn\'t reach the server. Your changes are kept on this phone and will go once it can.</string>
 </resources>

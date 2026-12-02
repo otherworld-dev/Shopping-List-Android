@@ -28,12 +28,10 @@ import dev.otherworld.shoppinglist.domain.text.SmartInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,10 +85,28 @@ class SyncEngine @Inject constructor(
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
 
-    // Emits when a mutation is given up on (dropped after max retries) — a durable, user-visible
-    // sync failure the UI should surface, unlike transient retryable errors.
-    private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val failures: SharedFlow<Unit> = _failures.asSharedFlow()
+    /**
+     * What's stopping each destination's queue, cleared once the destination sends again. The
+     * change named in a problem is the one at the front, which everything after it waits behind
+     * (#44): before this, a change the server kept failing held the queue up with no sign of it.
+     */
+    private val _problems = MutableStateFlow<Map<Destination, SyncProblem>>(emptyMap())
+    val problems: StateFlow<Map<Destination, SyncProblem>> = _problems.asStateFlow()
+
+    /**
+     * The last change given up on (dropped after [MAX_ATTEMPTS] rejections). Held until the user
+     * has seen it, since a background drain can drop one while no screen is listening.
+     */
+    private val _dropped = MutableStateFlow<SyncProblem?>(null)
+    val dropped: StateFlow<SyncProblem?> = _dropped.asStateFlow()
+
+    /** Wall-clock time the own server last had every queued change, null until it has this run. */
+    private val _lastSynced = MutableStateFlow<Long?>(null)
+    val lastSynced: StateFlow<Long?> = _lastSynced.asStateFlow()
+
+    /** When the user last asked for a sync, so its problems show without waiting. */
+    private val _forcedAt = MutableStateFlow<Long?>(null)
+    val forcedAt: StateFlow<Long?> = _forcedAt.asStateFlow()
 
     val pendingCount get() = mutationDao.count()
 
@@ -100,19 +116,68 @@ class SyncEngine @Inject constructor(
     }
 
     /**
+     * Sends everything now, for the refresh button: skips the cooldowns, and doesn't trust the
+     * phone's idea of being offline (it can be wrong after a network switch), letting the request
+     * itself say. Returns how many changes are still waiting.
+     */
+    suspend fun syncNow(): Int {
+        drain(force = true)
+        // Stamped after, so a problem this very drain found counts as one the user asked about.
+        _forcedAt.value = System.currentTimeMillis()
+        return mutationDao.all().size
+    }
+
+    fun acknowledgeDropped() {
+        _dropped.value = null
+    }
+
+    /**
+     * Gives up on change [seq] at the front of [d]'s queue, so the ones behind it can go. Only
+     * that change goes, unless it's adding an item: the item and everything queued for it go too,
+     * as the server never had it. A list that was never created can't be skipped: its items'
+     * changes all hang on it. Returns false when it can't be skipped, or when [seq] is no longer
+     * at the front (it was sent while the dialog was open), so a different change is never lost.
+     */
+    suspend fun skipStuck(d: Destination, seq: Long): Boolean {
+        val skipped = mutex.withLock {
+            val shares = listDao.guestLists().associate { it.id to it.guestShareId }
+            val m = mutationDao.all().firstOrNull { destinationOf(it, shares) == d } ?: return@withLock false
+            if (m.seq != seq) return@withLock false
+            if (m.entity == MutationEntities.LIST && m.type == MutationTypes.CREATE) return@withLock false
+            db.withTransaction {
+                if (m.type == MutationTypes.CREATE && m.entity == MutationEntities.ITEM) {
+                    mutationDao.deleteByTarget(MutationEntities.ITEM, m.targetId)
+                    itemDao.deleteById(m.targetId)
+                } else {
+                    mutationDao.deleteBySeq(m.seq)
+                }
+            }
+            _problems.update { it - d }
+            backoff(d).recordSuccess()
+            true
+        }
+        if (skipped) requestSync()
+        return skipped
+    }
+
+    /**
      * Drains the queue once. A destination that fails (offline, down, rate limited, waiting for a
      * password) is skipped for the rest of this drain while the others carry on. Returns true only
-     * when the queue fully drained; [SyncWorker] schedules a retry otherwise.
+     * when the queue fully drained; [SyncWorker] schedules a retry otherwise. [force] is a drain
+     * the user asked for: see [syncNow].
      */
-    suspend fun drain(): Boolean = mutex.withLock {
-        if (!connectivity.isOnline.value) return false
+    suspend fun drain(force: Boolean = false): Boolean = mutex.withLock {
+        if (!force && !connectivity.isOnline.value) return false
         _syncing.value = true
         try {
             val now = SystemClock.elapsedRealtime()
             val blocked = mutableSetOf<Destination>()
-            if (credentialStore.current() == null) blocked += Destination.Own
+            if (credentialStore.current() == null) {
+                blocked += Destination.Own
+                _problems.update { it - Destination.Own }
+            }
             shareDao.all().filter { it.state != GuestShareState.OK }.forEach { blocked += Destination.Guest(it.id) }
-            backoffs.forEach { (d, b) -> if (!b.isReady(now)) blocked += d }
+            if (!force) backoffs.forEach { (d, b) -> if (!b.isReady(now)) blocked += d }
             var ownChecked = false
             while (true) {
                 val guestListShares = listDao.guestLists().associate { it.id to it.guestShareId }
@@ -123,35 +188,77 @@ class SyncEngine @Inject constructor(
                 // Asked here rather than up front, so guest changes ahead of it aren't held up.
                 if (d == Destination.Own && !ownChecked) {
                     ownChecked = true
-                    if (!appStatus.readyToSync()) {
+                    val blocker = appStatus.syncBlocker()
+                    if (blocker != null) {
                         backoff(d).recordFailure(SystemClock.elapsedRealtime())
+                        val problem = if (isServerAppMissing(blocker)) {
+                            SyncProblem(SyncProblemKind.APP_MISSING, detailOf(blocker), stuckChange(m))
+                        } else {
+                            problemOf(blocker, stuckChange(m))
+                        }
+                        setProblem(d, problem)
                         blocked += d
                         continue
                     }
                 }
                 when (d) {
                     Destination.Orphan -> mutationDao.deleteBySeq(m.seq)
-                    else -> if (!sendOne(m, d)) blocked += d
+                    else -> if (!sendOne(m, d, force)) blocked += d
                 }
             }
+            if (Destination.Own !in blocked && credentialStore.current() != null) {
+                // Nothing of the own server's is left (it was never blocked, so it ran dry).
+                _problems.update { it - Destination.Own }
+                _lastSynced.value = System.currentTimeMillis()
+            }
+            // A queue can also empty without sending (a guest list left, its changes dropped).
+            val shares = listDao.guestLists().associate { it.id to it.guestShareId }
+            val queued = mutationDao.all().map { destinationOf(it, shares) }.toSet()
+            _problems.update { it.filterKeys { d -> d in queued } }
             mutationDao.oldest() == null
         } finally {
             _syncing.value = false
         }
     }
 
+    /** Records [d]'s latest problem, keeping when the run of failures began. */
+    private fun setProblem(d: Destination, problem: SyncProblem) {
+        _problems.update { it + (d to problem.copy(since = it[d]?.since ?: problem.since)) }
+    }
+
+    /** The front change's description for a problem; its name is looked up while the row exists. */
+    private suspend fun stuckChange(m: MutationEntity): StuckChange {
+        val name = when (m.entity) {
+            MutationEntities.ITEM -> itemDao.getById(m.targetId)?.name
+            MutationEntities.LIST -> listDao.getById(m.targetId)?.title
+            else -> listDao.getById(m.listId)?.title
+        }
+        return StuckChange(m.seq, m.entity, m.type, name)
+    }
+
     /** Sends one change; false when its destination must wait for the rest of this drain. */
-    private suspend fun sendOne(m: MutationEntity, d: Destination): Boolean {
+    private suspend fun sendOne(m: MutationEntity, d: Destination, force: Boolean): Boolean {
+        // Described before sending: a successful create renames the row's id underneath it.
+        val change = stuckChange(m)
         val outcome = runCatching {
             if (d is Destination.Guest) executeGuest(m, d.shareId) else { execute(m); false }
         }
         val now = SystemClock.elapsedRealtime()
         if (outcome.isSuccess) {
             backoff(d).recordSuccess()
+            _problems.update { it - d }
             if (!outcome.getOrThrow()) mutationDao.deleteBySeq(m.seq)
             return true
         }
-        return when (val action = failureAction(outcome.exceptionOrNull(), d)) {
+        val error = outcome.exceptionOrNull()
+        val action = failureAction(error, d)
+        when (action) {
+            // These have their own word on the screen (the guest banner); Discard isn't a problem.
+            is FailureAction.MarkDead, is FailureAction.MarkReadOnly,
+            is FailureAction.MarkPasswordNeeded, FailureAction.Discard -> Unit
+            else -> setProblem(d, problemOf(error, change))
+        }
+        return when (action) {
             is FailureAction.MarkDead -> { shareMarks.dead(action.shareId); false }
             is FailureAction.MarkReadOnly -> { shareMarks.readOnly(action.shareId); false }
             is FailureAction.MarkPasswordNeeded -> { shareMarks.passwordNeeded(action.shareId); false }
@@ -172,10 +279,14 @@ class SyncEngine @Inject constructor(
             FailureAction.Transient -> { backoff(d).recordFailure(now); false }
             FailureAction.CountAttempt -> {
                 backoff(d).recordFailure(now)
-                val attempts = m.attempts + 1
-                if (attempts >= MAX_ATTEMPTS) {
+                // A drain the user asked for skips the cooldown, so it doesn't count towards giving
+                // up: a few quick taps on Refresh would otherwise drop the change.
+                val attempts = if (force) m.attempts else m.attempts + 1
+                if (!force && attempts >= MAX_ATTEMPTS) {
                     mutationDao.deleteBySeq(m.seq)
-                    _failures.tryEmit(Unit) // gave up — surface it
+                    // Gave up: held until seen, and no longer what's holding the queue up.
+                    _dropped.value = _problems.value[d]
+                    _problems.update { it - d }
                     true
                 } else {
                     mutationDao.update(m.copy(attempts = attempts))

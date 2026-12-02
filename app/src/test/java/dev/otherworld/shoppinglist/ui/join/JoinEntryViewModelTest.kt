@@ -133,7 +133,7 @@ class JoinEntryViewModelTest {
         vm.submit("cloud.example.com/K7QM-3XPD", "")
         advanceUntilIdle()
         assertNull(vm.state.value.pendingCert)
-        assertEquals(UiText(R.string.error_offline), vm.state.value.error)
+        assertEquals(UiText(R.string.sync_problem_secure), vm.state.value.error)
     }
 
     @Test

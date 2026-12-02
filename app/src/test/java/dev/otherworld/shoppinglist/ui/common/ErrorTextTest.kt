@@ -24,6 +24,11 @@ class ErrorTextTest {
     }
 
     @Test
+    fun `a certificate failure isn't called being offline`() {
+        assertEquals(UiText(R.string.sync_problem_secure), errorText(javax.net.ssl.SSLHandshakeException("bad cert")))
+    }
+
+    @Test
     fun `a refusal reads as having no permission`() {
         assertEquals(UiText(R.string.error_no_permission), errorText(http(403)))
     }

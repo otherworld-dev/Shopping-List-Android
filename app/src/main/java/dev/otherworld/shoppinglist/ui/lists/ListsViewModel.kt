@@ -22,6 +22,8 @@ import dev.otherworld.shoppinglist.domain.sort.SectionKey
 import dev.otherworld.shoppinglist.domain.sort.sortLists
 import dev.otherworld.shoppinglist.domain.sort.splitLists
 import dev.otherworld.shoppinglist.ui.common.UiText
+import dev.otherworld.shoppinglist.ui.sync.refreshNotice
+import dev.otherworld.shoppinglist.data.sync.SyncEngine
 import dev.otherworld.shoppinglist.ui.common.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.drop
@@ -81,6 +83,7 @@ class ListsViewModel @Inject constructor(
     localMode: LocalMode,
     realtime: RealtimeController,
     appStatus: ServerAppStatus,
+    private val syncEngine: SyncEngine,
 ) : ViewModel() {
 
     /** The server has no Shopping List app, so nothing syncs until it's installed (Shopping-List#60). */
@@ -89,6 +92,10 @@ class ListsViewModel @Inject constructor(
 
     private val _loading = MutableStateFlow(true)
     private val _error = MutableStateFlow<UiText?>(null)
+
+    /** How the last Refresh went, shown once (#44). */
+    private val _notice = MutableStateFlow<UiText?>(null)
+    val notice: StateFlow<UiText?> = _notice
 
     val accountLabel: StateFlow<String> = credentialStore.accountFlow
         .map { a -> a?.let { "${it.loginName} · ${it.server.removePrefix("https://").removePrefix("http://")}" } ?: "" }
@@ -155,6 +162,37 @@ class ListsViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * The Refresh button (#44): sends this phone's waiting changes for every list first, then
+     * pulls all lists (and the stale ones' items), and always ends on a line saying how it went.
+     */
+    fun refreshNow() {
+        viewModelScope.launch {
+            _loading.value = true
+            _error.value = null
+            val waiting = syncEngine.syncNow()
+            var pullError: Exception? = null
+            try {
+                if (credentialStore.current() != null) {
+                    val counts = repository.refresh()
+                    runCatching { listSettings.refresh() }
+                    quietly { items.refreshStale(counts) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The missing server app has its own banner above the lists.
+                if (!isServerAppMissing(e)) pullError = e
+            } finally {
+                quietly { guests.refreshShares(force = true) }
+                _loading.value = false
+            }
+            _notice.value = refreshNotice(waiting, pullError, allLists = true)
+        }
+    }
+
+    fun consumeNotice() = _notice.update { null }
 
     /** Silent background refresh used by the polling loop; no-ops while offline. */
     fun poll() {

@@ -36,6 +36,11 @@ class SyncErrorPolicyTest {
     }
 
     @Test
+    fun `a refused login is transient, so queued changes survive until the user logs back in`() {
+        assertEquals(SyncErrorAction.TRANSIENT, SyncErrorPolicy.classify(http(401)))
+    }
+
+    @Test
     fun `client errors count an attempt`() {
         for (code in listOf(400, 403, 409, 422)) {
             assertEquals("HTTP $code", SyncErrorAction.COUNT_ATTEMPT, SyncErrorPolicy.classify(http(code)))
