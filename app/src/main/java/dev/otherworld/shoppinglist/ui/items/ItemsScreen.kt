@@ -54,8 +54,10 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentEnforcement
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,6 +93,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.otherworld.shoppinglist.R
 import dev.otherworld.shoppinglist.data.local.GuestShareState
@@ -131,6 +135,7 @@ fun ItemsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos by viewModel.photos.collectAsStateWithLifecycle()
     val copySupported by viewModel.copySupported.collectAsStateWithLifecycle()
+    val undoOffer by viewModel.undoOffer.collectAsStateWithLifecycle()
     PollEffect { viewModel.poll() }
     var overflow by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<ItemModel?>(null) }
@@ -201,6 +206,22 @@ fun ItemsScreen(
             viewModel.consumeNotice()
         }
     }
+    // A delete or Restore checked waits on this for about ten seconds (the Long duration) before
+    // it's made (#62). The offer going early (sent first by a tick, or the screen being left)
+    // cancels this, which takes the snackbar down.
+    val undoLabel = stringResource(R.string.action_undo)
+    LaunchedEffect(undoOffer?.id) {
+        val offer = undoOffer ?: return@LaunchedEffect
+        val text = when (val m = offer.message) {
+            is UndoMessage.Deleted -> context.getString(R.string.undo_item_deleted, m.name)
+            is UndoMessage.Cleared -> context.resources.getQuantityString(R.plurals.undo_checked_cleared, m.count, m.count)
+            is UndoMessage.Restored -> context.resources.getQuantityString(R.plurals.undo_checked_restored, m.count, m.count)
+        }
+        val result = snackbarHostState.showSnackbar(text, actionLabel = undoLabel, duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) viewModel.undo(offer.id) else viewModel.sendHeld(offer.id)
+    }
+    // Leaving the list or the app sends what's waiting straight away, like the web app on pagehide.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.sendAllHeld() }
     LaunchedEffect(state.droppedChanges) {
         val dropped = state.droppedChanges
         if (dropped > 0) {

@@ -19,6 +19,7 @@ import dev.otherworld.shoppinglist.data.repo.AreaRepository
 import dev.otherworld.shoppinglist.data.repo.ItemRepository
 import dev.otherworld.shoppinglist.data.repo.ListRepository
 import dev.otherworld.shoppinglist.data.repo.ListSettingsRepository
+import dev.otherworld.shoppinglist.data.repo.PendingChanges
 import dev.otherworld.shoppinglist.data.repo.PhotoRepository
 import dev.otherworld.shoppinglist.data.sync.ConnectivityObserver
 import dev.otherworld.shoppinglist.data.sync.RealtimeController
@@ -91,6 +92,15 @@ data class ItemsUiState(
     val defaultAreaId: Long? = null,
 )
 
+/** A change on screen that waits for its Undo snackbar to go before it's made (#62). */
+data class UndoOffer(val id: Long, val message: UndoMessage)
+
+sealed interface UndoMessage {
+    data class Deleted(val name: String) : UndoMessage
+    data class Cleared(val count: Int) : UndoMessage
+    data class Restored(val count: Int) : UndoMessage
+}
+
 @HiltViewModel
 class ItemsViewModel @Inject constructor(
     private val repository: ItemRepository,
@@ -105,6 +115,7 @@ class ItemsViewModel @Inject constructor(
     private val guestIds: GuestIdStore,
     private val photoRepository: PhotoRepository,
     private val listSettings: ListSettingsRepository,
+    private val pending: PendingChanges,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -179,6 +190,13 @@ class ItemsViewModel @Inject constructor(
             isGuest = isGuest,
         ),
     )
+
+    private val _undo = MutableStateFlow<UndoOffer?>(null)
+
+    /** The change the Undo snackbar is for; gone once it's been made or undone, however that came about. */
+    val undoOffer: StateFlow<UndoOffer?> = combine(_undo, pending.changes) { offer, changes ->
+        offer?.takeIf { o -> changes.any { it.id == o.id } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _photoBusy = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -300,7 +318,11 @@ class ItemsViewModel @Inject constructor(
     }
 
     fun toggleCheck(item: ItemModel) {
-        viewModelScope.launch { repository.check(item, !item.checked) }
+        viewModelScope.launch {
+            // What's waiting goes first, so a late Restore checked never unticks this.
+            pending.flush(listId)
+            repository.check(item, !item.checked)
+        }
     }
 
     fun editItem(item: ItemModel, name: String, quantity: String?, shopAreaId: Long?) {
@@ -321,8 +343,14 @@ class ItemsViewModel @Inject constructor(
         }
     }
 
+    /** Takes [item] off the list at once; it's only deleted once the Undo snackbar goes. */
     fun deleteItem(item: ItemModel) {
-        viewModelScope.launch { repository.deleteItem(item) }
+        viewModelScope.launch {
+            // One snackbar at a time: whatever the last one was for is made now.
+            pending.flush()
+            val id = pending.hold(listId, hide = setOf(item.id)) { repository.deleteItems(it.hide) }
+            _undo.value = UndoOffer(id, UndoMessage.Deleted(item.name))
+        }
     }
 
     /**
@@ -464,12 +492,43 @@ class ItemsViewModel @Inject constructor(
         }
     }
 
+    /** Takes the ticked-off items off the list at once; they're only deleted once the Undo snackbar goes. */
     fun clearChecked() {
-        viewModelScope.launch { repository.clearChecked(listId) }
+        viewModelScope.launch {
+            pending.flush()
+            val checked = repository.checkedIds(listId)
+            if (checked.isEmpty()) return@launch
+            val id = pending.hold(listId, hide = checked) { repository.clearChecked(listId) }
+            _undo.value = UndoOffer(id, UndoMessage.Cleared(checked.size))
+        }
     }
 
+    /** Shows the ticked-off items back on the list at once; they're only unticked once the Undo snackbar goes. */
     fun uncheckAll() {
-        viewModelScope.launch { repository.uncheckAll(listId) }
+        viewModelScope.launch {
+            pending.flush()
+            val checked = repository.checkedIds(listId)
+            if (checked.isEmpty()) return@launch
+            val id = pending.hold(listId, uncheck = checked) { repository.uncheckAll(listId) }
+            _undo.value = UndoOffer(id, UndoMessage.Restored(checked.size))
+        }
+    }
+
+    /** Undo was tapped: the change is dropped and the list shows as it was. */
+    fun undo(id: Long) {
+        pending.undo(id)
+    }
+
+    /** The Undo snackbar went: the change is made. */
+    fun sendHeld(id: Long) {
+        viewModelScope.launch { pending.send(id) }
+    }
+
+    /** The screen was left or the app went to the background: whatever is waiting is made now. */
+    fun sendAllHeld() = pending.flushInBackground()
+
+    override fun onCleared() {
+        pending.flushInBackground()
     }
 
     /** Comfy or compact row spacing (persists locally, one choice for all lists). */

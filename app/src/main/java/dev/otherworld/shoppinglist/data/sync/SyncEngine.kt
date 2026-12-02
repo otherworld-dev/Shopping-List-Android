@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
+import dev.otherworld.shoppinglist.data.repo.PendingChanges
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -70,6 +71,7 @@ class SyncEngine @Inject constructor(
     private val credentialStore: CredentialStore,
     private val displayPrefs: DisplayPrefs,
     private val appStatus: ServerAppStatus,
+    private val pending: PendingChanges,
 ) {
     private val itemDao = db.itemDao()
     private val listDao = db.listDao()
@@ -353,6 +355,8 @@ class SyncEngine @Inject constructor(
      */
     private suspend fun remapItemId(tempId: Long, realId: Long, updatedAt: String?, quantity: String?, shopAreaId: Long?) {
         if (tempId == realId) return
+        // Before Room swaps the ids, so a row waiting on Undo never shows between the two.
+        pending.remapItem(tempId, realId)
         db.withTransaction {
             val temp = itemDao.getById(tempId) ?: return@withTransaction
             itemDao.deleteById(tempId)
