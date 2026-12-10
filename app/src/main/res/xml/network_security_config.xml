@@ -15,7 +15,7 @@
   is accepted; Android's installer requires it to carry CA:TRUE basicConstraints.)
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
             <certificates src="user" />
