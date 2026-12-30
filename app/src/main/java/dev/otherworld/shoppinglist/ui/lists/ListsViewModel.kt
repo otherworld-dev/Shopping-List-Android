@@ -90,6 +90,9 @@ class ListsViewModel @Inject constructor(
     val serverAppMissing: StateFlow<Boolean> = appStatus.missing
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** Whether the server can read a list from a photo. */
+    val scanSupported: StateFlow<Boolean> = listSettings.scanSupported
+
     private val _loading = MutableStateFlow(true)
     private val _error = MutableStateFlow<UiText?>(null)
 

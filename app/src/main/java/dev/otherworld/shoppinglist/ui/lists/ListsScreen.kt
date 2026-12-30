@@ -2,6 +2,7 @@ package dev.otherworld.shoppinglist.ui.lists
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -72,9 +75,11 @@ fun ListsScreen(
     onOpenSettings: () -> Unit,
     onLogIn: () -> Unit,
     onJoinList: () -> Unit,
+    onScan: () -> Unit,
     viewModel: ListsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val scanSupported by viewModel.scanSupported.collectAsStateWithLifecycle()
     val accountLabel by viewModel.accountLabel.collectAsStateWithLifecycle()
     val serverAppMissing by viewModel.serverAppMissing.collectAsStateWithLifecycle()
     dev.otherworld.shoppinglist.ui.common.PollEffect { viewModel.poll() }
@@ -150,12 +155,19 @@ fun ListsScreen(
             )
         },
         floatingActionButton = {
-            if (state.canCreate) {
-                ExtendedFloatingActionButton(
-                    onClick = { showCreate = true },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(stringResource(R.string.fab_new_list)) },
-                )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (scanSupported && state.loggedIn) {
+                    SmallFloatingActionButton(onClick = onScan) {
+                        Icon(Icons.Outlined.PhotoCamera, contentDescription = stringResource(R.string.scan_title))
+                    }
+                }
+                if (state.canCreate) {
+                    ExtendedFloatingActionButton(
+                        onClick = { showCreate = true },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        text = { Text(stringResource(R.string.fab_new_list)) },
+                    )
+                }
             }
         },
     ) { padding ->

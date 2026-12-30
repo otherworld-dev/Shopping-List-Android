@@ -7,6 +7,7 @@ import dev.otherworld.shoppinglist.data.local.AppDatabase
 import dev.otherworld.shoppinglist.data.local.MutationEntity
 import dev.otherworld.shoppinglist.data.remote.OcsService
 import dev.otherworld.shoppinglist.data.remote.dto.ItemImagesCaps
+import dev.otherworld.shoppinglist.data.remote.dto.ListScanCaps
 import dev.otherworld.shoppinglist.data.remote.dto.UpdateSettingsRequest
 import dev.otherworld.shoppinglist.data.remote.dto.supportsCopyItem
 import dev.otherworld.shoppinglist.data.remote.dto.supportsDefaultArea
@@ -75,6 +76,17 @@ class ListSettingsRepository @Inject constructor(
     /** Whether the server can copy an item to another list (#29). */
     val copyItemSupported: StateFlow<Boolean> = _copyItemSupported.asStateFlow()
 
+    private val _scanSupported = MutableStateFlow(prefs.getBoolean(KEY_SCAN, false))
+
+    /** Whether the server has an AI that can read a list from a photo. It can come and go. */
+    val scanSupported: StateFlow<Boolean> = _scanSupported.asStateFlow()
+
+    /** What the server takes for that. */
+    val scanLimits: ListScanCaps
+        get() = ListScanCaps().let {
+            ListScanCaps(prefs.getLong(KEY_SCAN_MAX_UPLOAD, it.maxUploadBytes), prefs.getInt(KEY_SCAN_MAX_SIDE, it.maxSide))
+        }
+
     private val ownName = OptimisticSetting(prefs.getBoolean(KEY_SHOW_OWN_NAME, false)) {
         prefs.edit().putBoolean(KEY_SHOW_OWN_NAME, it).apply()
     }
@@ -110,12 +122,17 @@ class ListSettingsRepository @Inject constructor(
         _guestNamesSupported.value = names
         _defaultAreaSupported.value = defaultArea
         _copyItemSupported.value = copyItem
+        val scan = caps.shoppingList?.listScan
+        _scanSupported.value = scan != null
         prefs.edit()
             .putBoolean(KEY_SUPPORTED, supported)
             .putBoolean(KEY_IMAGES, images)
             .putBoolean(KEY_NAMES, names)
             .putBoolean(KEY_DEFAULT_AREA, defaultArea)
             .putBoolean(KEY_COPY_ITEM, copyItem)
+            .putBoolean(KEY_SCAN, scan != null)
+            .putLong(KEY_SCAN_MAX_UPLOAD, (scan ?: ListScanCaps()).maxUploadBytes)
+            .putInt(KEY_SCAN_MAX_SIDE, (scan ?: ListScanCaps()).maxSide)
             .putLong(
                 KEY_MAX_UPLOAD,
                 caps.shoppingList?.itemImages?.maxUploadBytes ?: ItemImagesCaps.DEFAULT_MAX_UPLOAD_BYTES,
@@ -191,6 +208,7 @@ class ListSettingsRepository @Inject constructor(
         _guestNamesSupported.value = false
         _defaultAreaSupported.value = false
         _copyItemSupported.value = false
+        _scanSupported.value = false
         ownName.reset()
         _ownUserId.value = null
     }
@@ -210,6 +228,9 @@ class ListSettingsRepository @Inject constructor(
         const val KEY_NAMES = "guest_names_supported"
         const val KEY_DEFAULT_AREA = "default_area_supported"
         const val KEY_COPY_ITEM = "copy_item_supported"
+        const val KEY_SCAN = "list_scan_supported"
+        const val KEY_SCAN_MAX_UPLOAD = "list_scan_max_upload"
+        const val KEY_SCAN_MAX_SIDE = "list_scan_max_side"
         const val KEY_SHOW_OWN_NAME = "show_own_name"
         const val KEY_USER_ID = "user_id"
     }

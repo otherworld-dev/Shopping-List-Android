@@ -69,6 +69,10 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE listId = :listId")
     suspend fun getByList(listId: Long): List<ItemEntity>
 
+    /** Every name in use on any list. */
+    @Query("SELECT DISTINCT name FROM items")
+    suspend fun allNames(): List<String>
+
     @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM items WHERE listId = :listId")
     suspend fun maxSortOrder(listId: Long): Int
 
@@ -115,6 +119,9 @@ interface AreaDao {
 
     @Query("SELECT * FROM areas WHERE listId = :listId ORDER BY sortOrder, id")
     suspend fun getByList(listId: Long): List<AreaEntity>
+
+    @Query("SELECT * FROM areas")
+    suspend fun getAll(): List<AreaEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(areas: List<AreaEntity>)

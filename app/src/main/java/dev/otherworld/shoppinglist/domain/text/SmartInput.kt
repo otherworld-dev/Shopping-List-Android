@@ -64,6 +64,8 @@ class SmartInput(
      * item goes when no keyword places it. The server applies its own, so this only puts the
      * item in the right place before it has synced, and the plan says so ([AddPlan.Create.areaIsDefault])
      * for the area not to be sent: the phone's copy of the default can be out of date.
+     * [replaceAmountOf] has the ids of items that take the amount of a line that matches them,
+     * or keep their own when it has none, rather than have it added on.
      */
     fun planAdd(
         rawInput: String,
@@ -71,6 +73,7 @@ class SmartInput(
         existing: List<ItemModel>,
         explicitAreaId: Long?,
         defaultAreaId: Long? = null,
+        replaceAmountOf: Set<Long> = emptySet(),
     ): AddPlan? {
         val parsed = parseIngredient(rawInput)
         if (parsed.name.isBlank()) return null
@@ -79,8 +82,12 @@ class SmartInput(
         // of something outstanding, so it never merges into an open item (web app 1.7.1).
         val match = if (parsed.checked) null else findMatchingItem(existing, parsed.name)
         if (match != null) {
-            // A bare name counts as one more.
-            val merged = mergeQuantities(match.quantity, parsed.quantity ?: "1")
+            val merged = if (match.id in replaceAmountOf) {
+                parsed.quantity ?: match.quantity.orEmpty()
+            } else {
+                // A bare name counts as one more.
+                mergeQuantities(match.quantity, parsed.quantity ?: "1")
+            }
             val oldQty = leadingNumber(match.quantity)
             val newQty = leadingNumber(merged)
             val newName = if (oldQty != null && oldQty <= 1.0 && newQty != null && newQty > 1.0) {
