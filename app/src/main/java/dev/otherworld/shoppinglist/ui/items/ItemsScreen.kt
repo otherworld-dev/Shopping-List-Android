@@ -6,13 +6,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentEnforcement
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarDuration
@@ -76,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -128,6 +134,7 @@ import java.util.Locale
 fun ItemsScreen(
     onBack: () -> Unit,
     onManageAreas: () -> Unit,
+    onScan: () -> Unit = {},
     onEnterPassword: (String) -> Unit = {},
     onLeft: () -> Unit = {},
     viewModel: ItemsViewModel = hiltViewModel(),
@@ -135,6 +142,7 @@ fun ItemsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val photos by viewModel.photos.collectAsStateWithLifecycle()
     val copySupported by viewModel.copySupported.collectAsStateWithLifecycle()
+    val scanSupported by viewModel.scanSupported.collectAsStateWithLifecycle()
     val undoOffer by viewModel.undoOffer.collectAsStateWithLifecycle()
     PollEffect { viewModel.poll() }
     var overflow by remember { mutableStateOf(false) }
@@ -229,6 +237,8 @@ fun ItemsScreen(
             viewModel.clearDropped()
         }
     }
+
+    val canScan = scanSupported && state.canWrite
 
     val areaById = remember(state.areas) { state.areas.associateBy { it.id } }
     val locale = Locale.getDefault()
@@ -377,7 +387,12 @@ fun ItemsScreen(
                             )
                         }
                     else -> Box(Modifier.fillMaxSize()) {
-                        LazyColumn(state = lazyListState, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = lazyListState,
+                            modifier = Modifier.fillMaxSize(),
+                            // Room to scroll the last item clear of the scan button.
+                            contentPadding = PaddingValues(bottom = if (canScan) 80.dp else 0.dp),
+                        ) {
                             items(rows, key = { it.key }) { row ->
                                 ReorderableItem(reorderState, key = row.key) { _ ->
                                     when (row) {
@@ -437,7 +452,16 @@ fun ItemsScreen(
             }
         }
       }
-      SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+      // One above the other, so a message moves the button up instead of covering it.
+      Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 680.dp).fillMaxWidth()) {
+          // Out of the way while typing, when there's little of the list left to see.
+          if (canScan && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+              SmallFloatingActionButton(onClick = onScan, modifier = Modifier.align(Alignment.End).padding(end = 32.dp, bottom = 32.dp)) {
+                  Icon(Icons.Outlined.PhotoCamera, contentDescription = stringResource(R.string.scan_title))
+              }
+          }
+          SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.CenterHorizontally))
+      }
     }
 
     editTarget?.let { item ->

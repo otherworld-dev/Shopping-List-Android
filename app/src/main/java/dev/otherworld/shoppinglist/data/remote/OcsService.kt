@@ -25,6 +25,7 @@ import dev.otherworld.shoppinglist.data.remote.dto.UpdateAreaRequest
 import dev.otherworld.shoppinglist.data.remote.dto.UpdateLinkRequest
 import dev.otherworld.shoppinglist.data.remote.dto.UpdateListRequest
 import dev.otherworld.shoppinglist.data.remote.dto.UpdateSettingsRequest
+import dev.otherworld.shoppinglist.data.remote.dto.ScanDto
 import dev.otherworld.shoppinglist.data.remote.dto.UpdateShareRequest
 import dev.otherworld.shoppinglist.data.remote.dto.defaultAreaBody
 import kotlinx.serialization.json.JsonObject
@@ -213,6 +214,19 @@ interface OcsService {
         @Query("itemType") itemType: String = "file",
         @Query("perPage") perPage: Int = 10,
     ): OcsResponse<ShareesResponse>
+
+    // ---- Reading a list from a photo (only when the capabilities have listScan) ----
+
+    /** Sends a photo of a list to be read; one file in "image". */
+    @Multipart
+    @POST("ocs/v2.php/apps/shopping_list/api/v1/scans")
+    suspend fun startScan(@Part image: MultipartBody.Part): OcsResponse<ScanDto>
+
+    @GET("ocs/v2.php/apps/shopping_list/api/v1/scans/{id}")
+    suspend fun getScan(@Path("id") id: Long): OcsResponse<ScanDto>
+
+    @DELETE("ocs/v2.php/apps/shopping_list/api/v1/scans/{id}")
+    suspend fun deleteScan(@Path("id") id: Long)
 
     // ---- Tags (global per-user; backend has no item-tag assignment endpoint) ----
 

@@ -41,6 +41,8 @@ data class ShoppingListCaps(
     val version: String? = null,
     val features: List<String> = emptyList(),
     val itemImages: ItemImagesCaps? = null,
+    /** Set while the server has an AI that can read a list from a photo. */
+    val listScan: ListScanCaps? = null,
 )
 
 /** The server's limits for item photos (since server app 1.9.0). */
@@ -52,6 +54,26 @@ data class ItemImagesCaps(
 ) {
     companion object {
         const val DEFAULT_MAX_UPLOAD_BYTES = 10L * 1024 * 1024
+    }
+}
+
+/** The server's limits for a photo of a list. */
+@Serializable
+data class ListScanCaps(
+    val maxUploadBytes: Long = ItemImagesCaps.DEFAULT_MAX_UPLOAD_BYTES,
+    val maxSide: Int = 1600,
+)
+
+/** A photo of a list being read: [lines] is what was on it, once [status] is [DONE]. */
+@Serializable
+data class ScanDto(
+    val id: Long,
+    val status: String,
+    val lines: List<String> = emptyList(),
+) {
+    companion object {
+        const val DONE = "done"
+        const val FAILED = "failed"
     }
 }
 

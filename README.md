@@ -17,6 +17,7 @@ syncs through your own Nextcloud server: no third-party cloud, no accounts, no t
 - Items grouped into colour-coded shop areas (aisles)
 - Smart input — parses quantities, picks the area, merges duplicates
 - Paste a whole list (bullets, checkboxes, `2x`, `[ 10 ]`, ticked `[x]` lines all understood); copy it back out as text
+- Scan a written or printed list with the camera, check it, and add it to a new or existing list (read by your own Nextcloud, when it has an AI set up that can). Items that are crossed out may still be imported, so remove any you don't want before adding
 - Move items between lists; load your language's keyword pack for auto-sorting
 - Works offline; syncs when you're back online
 - Drag to reorder; share with Nextcloud users, groups, or a public link

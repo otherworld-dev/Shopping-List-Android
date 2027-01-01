@@ -51,6 +51,7 @@ import dev.otherworld.shoppinglist.data.prefs.StartList
 import dev.otherworld.shoppinglist.domain.model.ShoppingListModel
 import dev.otherworld.shoppinglist.data.repo.ListRepository
 import dev.otherworld.shoppinglist.data.repo.ListSettingsRepository
+import dev.otherworld.shoppinglist.data.repo.ScanCorrections
 import dev.otherworld.shoppinglist.data.sync.RealtimeController
 import dev.otherworld.shoppinglist.data.sync.SyncEngine
 import dev.otherworld.shoppinglist.data.theme.ServerTheme
@@ -66,6 +67,7 @@ import dev.otherworld.shoppinglist.ui.join.JoinEntryScreen
 import dev.otherworld.shoppinglist.ui.join.JoinScreen
 import dev.otherworld.shoppinglist.ui.lists.ListsScreen
 import dev.otherworld.shoppinglist.ui.login.LoginScreen
+import dev.otherworld.shoppinglist.ui.scan.ScanScreen
 import dev.otherworld.shoppinglist.ui.settings.SettingsScreen
 import dev.otherworld.shoppinglist.ui.share.SharingScreen
 import dev.otherworld.shoppinglist.ui.tags.ManageTagsScreen
@@ -104,6 +106,7 @@ class AppViewModel @Inject constructor(
     private val syncEngine: SyncEngine,
     private val certAlerts: CertAlertController,
     private val listSettings: ListSettingsRepository,
+    private val scanCorrections: ScanCorrections,
     guests: GuestRepository,
     private val pendingLinks: PendingLinks,
     private val lists: ListRepository,
@@ -203,6 +206,7 @@ class AppViewModel @Inject constructor(
                     // Only on a real logout: at start-up with no account the sort is local mode's own.
                     if (previous == true) {
                         listSettings.clear()
+                        scanCorrections.clear()
                         displayPrefs.forgetAccountLists()
                         forgetPhotos()
                     }
@@ -312,7 +316,15 @@ fun AppRoot(
                 onOpenSettings = { navController.navigate("settings") },
                 onLogIn = { navController.navigate(Routes.LOGIN) },
                 onJoinList = { navController.navigate(Routes.JOIN_NEW) },
+                onScan = { navController.navigate("scan") },
             )
+        }
+
+        composable(
+            route = "scan?listId={listId}",
+            arguments = listOf(navArgument("listId") { type = NavType.LongType; defaultValue = 0L }),
+        ) {
+            ScanScreen(onClose = { navController.popBackStack() })
         }
 
         composable(
@@ -328,6 +340,7 @@ fun AppRoot(
             ItemsScreen(
                 onBack = { navController.popBackStack() },
                 onManageAreas = { navController.navigate("areas/$listId?title=$title") },
+                onScan = { navController.navigate("scan?listId=$listId") },
                 onEnterPassword = { link -> navController.navigate("join?url=${Uri.encode(link)}") },
                 onLeft = { navController.popBackStack() },
             )

@@ -305,6 +305,49 @@
     <string name="link_delete">Delete link</string>
     <string name="dialog_set_link_password_title">Set link password</string>
     <string name="field_password">Password</string>
+    <!-- Scanning a list from a photo -->
+    <string name="scan_title">Scan a list</string>
+    <string name="scan_intro">Take a photo of a written or printed list and the app turns it into items. The photo goes to your Nextcloud, where the AI your administrator has set up reads it, and is deleted once it has been.</string>
+    <string name="scan_tip">Lay the list flat in good light and fill the photo with it. Handwriting works best when it\'s clear.</string>
+    <string name="scan_reading">Your server is reading the list. This can take a few minutes.</string>
+    <string name="scan_columns">Only what\'s inside the frame is read. Drag the squares to the corners of the page. Is the list in columns? Add a line for each gap and drag it into place, and each column is read on its own. Drag a circle to bend the line. Tap the line to add another circle, or tap a circle to take it off. Pinch the photo to zoom in.</string>
+    <string name="scan_add_line">Add a column line</string>
+    <string name="scan_remove_line">Remove column line %1$d</string>
+    <string name="scan_column_line">Column line %1$d</string>
+    <string name="scan_whole_photo">Whole photo</string>
+    <string name="scan_read">Read list</string>
+    <string name="scan_photo">Photo of the list</string>
+    <string name="scan_check">Check these against the photo. Tap any item to fix it. If one was split over several lines, the merge arrow joins a line to the one above.\n\nAnything already on your list takes the amount shown here. To add more instead, put a plus in front, like +4 Milk.</string>
+    <string name="scan_join">Join to the item above</string>
+    <string name="scan_items_label">Items</string>
+    <string name="scan_did_you_mean">Did you mean?</string>
+    <string name="scan_corrections">What you fix in a scanned list is remembered on this phone, and offered when your writing is misread that way again.</string>
+    <string name="scan_forget_corrections">Forget corrections</string>
+    <string name="scan_forget_title">Forget corrections?</string>
+    <string name="scan_forget_message">What you\'ve fixed in earlier scans won\'t be offered any more. Your lists stay as they are.</string>
+    <string name="action_forget">Forget</string>
+    <string name="scan_new_list">New list</string>
+    <string name="scan_existing_list">Existing list</string>
+    <string name="scan_choose_list">Choose a list</string>
+    <string name="scan_another">Use another photo</string>
+    <string name="scan_nothing_found">Couldn\'t find any writing in that photo. Try again closer up or in better light.</string>
+    <string name="scan_failed">Your server couldn\'t read that photo.</string>
+    <string name="scan_unavailable">Your server can\'t read photos at the moment.</string>
+    <string name="scan_too_many">You\'ve scanned a lot of lists. Try again in a while.</string>
+    <string name="scan_list_gone">That list is no longer there. Choose another.</string>
+    <plurals name="scan_join_as">
+        <item quantity="one">%2$s (%1$d line)</item>
+        <item quantity="other">%2$s (joins %1$d lines)</item>
+    </plurals>
+    <plurals name="scan_add">
+        <item quantity="one">Add %d item</item>
+        <item quantity="other">Add %d items</item>
+    </plurals>
+    <plurals name="scan_added">
+        <item quantity="one">Added %1$d item to %2$s</item>
+        <item quantity="other">Added %1$d items to %2$s</item>
+    </plurals>
+
     <!-- Sync status (#44) -->
     <string name="sync_banner">Changes aren\'t reaching your server. Tap for details.</string>
     <string name="sync_dialog_title">Changes not synced</string>

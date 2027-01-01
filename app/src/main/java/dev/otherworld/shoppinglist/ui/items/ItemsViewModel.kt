@@ -16,6 +16,7 @@ import dev.otherworld.shoppinglist.data.local.GuestShareState
 import dev.otherworld.shoppinglist.data.prefs.Density
 import dev.otherworld.shoppinglist.data.prefs.DisplayPrefs
 import dev.otherworld.shoppinglist.data.repo.AreaRepository
+import dev.otherworld.shoppinglist.data.repo.ItemAdder
 import dev.otherworld.shoppinglist.data.repo.ItemRepository
 import dev.otherworld.shoppinglist.data.repo.ListRepository
 import dev.otherworld.shoppinglist.data.repo.ListSettingsRepository
@@ -109,6 +110,7 @@ class ItemsViewModel @Inject constructor(
     private val areaRepository: AreaRepository,
     listRepository: ListRepository,
     private val smartInput: SmartInput,
+    private val itemAdder: ItemAdder,
     private val connectivity: ConnectivityObserver,
     private val realtime: RealtimeController,
     private val syncEngine: SyncEngine,
@@ -283,58 +285,15 @@ class ItemsViewModel @Inject constructor(
     fun searchKey(text: String): String = smartInput.searchKey(text)
 
     /**
-     * Adds [rawInput] with the web app's smart behaviour: parse quantity out of the text,
-     * auto-detect a shop area (unless [explicitAreaId] is set), and merge into an existing
-     * unchecked item of the same name instead of creating a duplicate, or else untick a
-     * ticked-off one.
-     *
-     * Multi-line input (a pasted list) becomes one item per non-blank line, processed in order
-     * so a later line merges into an item an earlier line just created — the same as the web
-     * app's paste handler, which awaits each create before the next.
+     * Adds [rawInput] with the web app's smart behaviour (see [ItemAdder]). Multi-line input
+     * (a pasted list) becomes one item per non-blank line.
      */
     fun addItem(rawInput: String, explicitAreaId: Long?) {
         val lines = SmartInput.splitLines(rawInput)
         if (lines.isEmpty()) return
         val current = state.value
         viewModelScope.launch {
-            // Room's flow won't have re-emitted between lines, so track the batch's own
-            // creates/merges locally for duplicate detection.
-            var existing = current.items
-            for (line in lines) {
-                when (val plan = smartInput.planAdd(line, current.areas, existing, explicitAreaId, current.defaultAreaId)) {
-                    null -> Unit
-                    is SmartInput.AddPlan.Create -> {
-                        val created = repository.createItem(
-                            listId = listId,
-                            name = plan.name,
-                            quantity = plan.quantity,
-                            shopAreaId = plan.shopAreaId,
-                            areaExplicit = plan.areaExplicit,
-                            checked = plan.checked,
-                            // With no areas known yet there was nothing to detect against.
-                            detectAreaOnSync = current.areas.isEmpty(),
-                            areaIsListDefault = plan.areaIsDefault,
-                        )
-                        existing = existing + created
-                    }
-                    is SmartInput.AddPlan.Merge -> {
-                        repository.updateItem(plan.target, name = plan.newName, quantity = plan.quantity)
-                        existing = existing.map {
-                            if (it.id == plan.target.id) it.copy(name = plan.newName ?: it.name, quantity = plan.quantity) else it
-                        }
-                    }
-                    is SmartInput.AddPlan.Recycle -> {
-                        // A typed amount is the one the name gets next time; a bare name keeps the old one.
-                        if (plan.quantity != null) {
-                            repository.updateItem(plan.target, quantity = plan.quantity, quantityExplicit = true)
-                        }
-                        repository.check(plan.target, checked = false)
-                        existing = existing.map {
-                            if (it.id == plan.target.id) it.copy(checked = false, quantity = plan.quantity ?: it.quantity) else it
-                        }
-                    }
-                }
-            }
+            itemAdder.add(listId, lines, current.areas, current.items, explicitAreaId, current.defaultAreaId)
         }
     }
 
@@ -396,6 +355,9 @@ class ItemsViewModel @Inject constructor(
 
     /** Whether the server can copy an item to another list, so the dialog offers it (#29). */
     val copySupported: StateFlow<Boolean> = listSettings.copyItemSupported
+
+    /** Whether the server can read a list from a photo. */
+    val scanSupported: StateFlow<Boolean> = listSettings.scanSupported
 
     /** Puts a copy of [item] on [target], keeping this one. Online-direct, refused like a move. */
     fun copyItem(item: ItemModel, target: ShoppingListModel) {

@@ -257,6 +257,21 @@ class SmartInputTest {
     }
 
     @Test
+    fun `plan replaces the amount of an item it's told to`() {
+        fun plan(line: String, quantity: String?) =
+            smart.planAdd(line, emptyList(), listOf(item(5, "Milk", quantity = quantity)), explicitAreaId = null, replaceAmountOf = setOf(5L)) as SmartInput.AddPlan.Merge
+        assertEquals("4", plan("4 milk", "4").quantity)
+        assertEquals("4", plan("4 milk", "6").quantity)
+        assertEquals("4", plan("4 milk", null).quantity)
+        // No amount on the line says nothing about how many
+        assertEquals("2", plan("milk", "2").quantity)
+        assertEquals("", plan("milk", null).quantity)
+        // Only those it's told to
+        val other = smart.planAdd("4 milk", emptyList(), listOf(item(6, "Milk", quantity = "4")), explicitAreaId = null, replaceAmountOf = setOf(5L))
+        assertEquals("8", (other as SmartInput.AddPlan.Merge).quantity)
+    }
+
+    @Test
     fun `plan leaves the amount off a name on its own, for the server to fill in (#15)`() {
         val plan = smart.planAdd("rice", emptyList(), emptyList(), explicitAreaId = null) as SmartInput.AddPlan.Create
         assertEquals("Rice", plan.name)
